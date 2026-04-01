@@ -1,0 +1,307 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    function getUserData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+    
+    function isAdmin() {
+      return isAuthenticated() && (
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && getUserData().role == 'Admin') ||
+        (request.auth.token.email == "dannelleycody21@gmail.com" && request.auth.token.email_verified == true)
+      );
+    }
+    
+    function hasRole(roles) {
+      return isAuthenticated() && (
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && getUserData().role in roles) ||
+        (request.auth.token.email == "dannelleycody21@gmail.com" && request.auth.token.email_verified == true)
+      );
+    }
+    
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) || request.resource.data.uid == request.auth.uid;
+    }
+    
+    function uidNotModified() {
+      return !('uid' in request.resource.data) || request.resource.data.uid == resource.data.uid;
+    }
+    
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+    
+    function isValidEmail(email) {
+      return email is string && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+    
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'name', 'role', 'facilityId', 'active', 'createdAt']) &&
+             data.uid is string && data.uid.size() > 0 && data.uid.size() < 100 &&
+             data.email is string && isValidEmail(data.email) && data.email.size() < 100 &&
+             data.name is string && data.name.size() > 0 && data.name.size() < 100 &&
+             data.role in ['RN', 'LPN', 'CNA', 'Admin', 'DON', 'MD', 'Pharm'] &&
+             data.facilityId is string && data.facilityId.size() > 0 && data.facilityId.size() < 100 &&
+             data.active is bool &&
+             data.createdAt is string;
+    }
+    
+    function isValidResident(data) {
+      return data.keys().hasAll(['facilityId', 'firstName', 'lastName', 'dob', 'room', 'status', 'createdAt']) &&
+             data.facilityId is string && data.facilityId.size() > 0 && data.facilityId.size() < 100 &&
+             data.firstName is string && data.firstName.size() > 0 && data.firstName.size() < 100 &&
+             data.lastName is string && data.lastName.size() > 0 && data.lastName.size() < 100 &&
+             data.dob is string && data.dob.size() > 0 && data.dob.size() < 50 &&
+             data.room is string && data.room.size() > 0 && data.room.size() < 50 &&
+             data.status in ['active', 'discharged', 'deceased', 'hospital'] &&
+             data.createdAt is string;
+    }
+    
+    function isValidOrder(data) {
+      return data.keys().hasAll(['residentId', 'facilityId', 'type', 'name', 'status', 'orderedBy', 'orderedAt']) &&
+             data.residentId is string && data.residentId.size() > 0 && data.residentId.size() < 100 &&
+             data.facilityId is string && data.facilityId.size() > 0 && data.facilityId.size() < 100 &&
+             data.type in ['medication', 'treatment', 'lab', 'diet', 'pt'] &&
+             data.name is string && data.name.size() > 0 && data.name.size() < 200 &&
+             data.status in ['active', 'hold', 'discontinued'] &&
+             data.orderedBy is string && data.orderedBy.size() > 0 && data.orderedBy.size() < 100 &&
+             data.orderedAt is string;
+    }
+    
+    function isValidMarLog(data) {
+      return data.keys().hasAll(['residentId', 'orderId', 'facilityId', 'administeredAt', 'administeredBy', 'status']) &&
+             data.residentId is string && data.residentId.size() > 0 && data.residentId.size() < 100 &&
+             data.orderId is string && data.orderId.size() > 0 && data.orderId.size() < 100 &&
+             data.facilityId is string && data.facilityId.size() > 0 && data.facilityId.size() < 100 &&
+             data.administeredAt is string &&
+             data.administeredBy is string && data.administeredBy.size() > 0 && data.administeredBy.size() < 100 &&
+             data.status in ['given', 'held', 'refused', 'missed'];
+    }
+    
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['collection', 'documentId', 'action', 'userId', 'timestamp', 'facilityId']) &&
+             data.collection is string && data.collection.size() > 0 && data.collection.size() < 100 &&
+             data.documentId is string && data.documentId.size() > 0 && data.documentId.size() < 100 &&
+             data.action in ['create', 'update', 'delete', 'get'] &&
+             data.userId is string && data.userId.size() > 0 && data.userId.size() < 100 &&
+             data.timestamp is string &&
+             data.facilityId is string && data.facilityId.size() > 0 && data.facilityId.size() < 100;
+    }
+
+    function isValidAdl(data) {
+      return data.keys().hasAll(['residentId', 'facilityId', 'loggedAt', 'loggedBy', 'bathing', 'eating', 'mobility']) &&
+             data.bathing in ['Independent', 'Assist', 'Dependent'] &&
+             data.eating in ['Independent', 'Assist', 'Dependent'] &&
+             data.mobility in ['Independent', 'Assist', 'Dependent'];
+    }
+
+    function isValidShiftReport(data) {
+      return data.keys().hasAll(['facilityId', 'shift', 'date', 'reportedBy', 'notes', 'createdAt']) &&
+             data.shift in ['Day', 'Evening', 'Night'];
+    }
+
+    function isValidIncident(data) {
+      return data.keys().hasAll(['facilityId', 'incidentDate', 'reportedBy', 'type', 'severity', 'description', 'status', 'createdAt']) &&
+             data.type in ['Fall', 'Medication Error', 'Behavioral', 'Other'] &&
+             data.severity in ['Low', 'Medium', 'High', 'Critical'] &&
+             data.status in ['Open', 'Under Review', 'Closed'];
+    }
+
+    function isValidVital(data) {
+      return data.keys().hasAll(['residentId', 'facilityId', 'recordedAt', 'recordedBy']) &&
+             data.residentId is string && data.facilityId is string &&
+             data.recordedAt is string && data.recordedBy is string;
+    }
+
+    function isValidProgressNote(data) {
+      return data.keys().hasAll(['residentId', 'facilityId', 'type', 'note', 'createdAt', 'createdBy']) &&
+             data.type in ['Nursing', 'Physician', 'Social Work', 'Dietary', 'Therapy'] &&
+             data.note is string && data.note.size() > 0 &&
+             data.residentId is string && data.facilityId is string;
+    }
+
+    function isValidCarePlan(data) {
+      return data.keys().hasAll(['residentId', 'facilityId', 'problem', 'goal', 'interventions', 'status', 'createdAt', 'createdBy', 'targetDate']) &&
+             data.residentId is string && data.facilityId is string &&
+             data.problem is string && data.goal is string &&
+             data.interventions is list &&
+             data.status in ['active', 'resolved'];
+    }
+
+    function isValidInfection(data) {
+      return data.keys().hasAll(['residentId', 'facilityId', 'type', 'dateIdentified', 'status', 'symptoms', 'treatment', 'reportedBy', 'createdAt']) &&
+             data.residentId is string && data.facilityId is string &&
+             data.type is string && data.dateIdentified is string &&
+             data.status in ['Active', 'Resolved'] &&
+             data.symptoms is string && data.treatment is string &&
+             data.reportedBy is string && data.createdAt is string;
+    }
+
+    function isValidMDS(data) {
+      return data.keys().hasAll(['residentId', 'facilityId', 'type', 'status', 'ardDate', 'cognitiveScore', 'phq9Score', 'adlScore', 'completedBy', 'createdAt']) &&
+             data.residentId is string && data.facilityId is string &&
+             data.type in ['Admission', 'Quarterly', 'Annual', 'Significant Change', 'Discharge'] &&
+             data.status in ['In Progress', 'Completed', 'Submitted'] &&
+             data.ardDate is string &&
+             data.cognitiveScore is number && data.phq9Score is number && data.adlScore is number &&
+             data.completedBy is string && data.createdAt is string;
+    }
+
+    function isValidMARRecord(data) {
+      return data.keys().hasAll(['orderId', 'residentId', 'facilityId', 'administeredAt', 'administeredBy', 'status', 'createdAt']) &&
+             data.orderId is string && data.residentId is string && data.facilityId is string &&
+             data.administeredAt is string && data.administeredBy is string &&
+             data.status in ['Given', 'Refused', 'Held', 'Missed'] &&
+             (!('notes' in data) || data.notes is string);
+    }
+
+    function isValidWound(data) {
+      return data.keys().hasAll(['residentId', 'facilityId', 'location', 'type', 'acquired', 'identifiedAt', 'status', 'createdAt', 'createdBy']) &&
+             data.residentId is string && data.facilityId is string &&
+             data.location is string && data.type is string &&
+             data.acquired in ['In-House', 'Prior to Admission'] &&
+             data.identifiedAt is string &&
+             data.status in ['Active', 'Healed', 'Deteriorating'] &&
+             data.createdAt is string && data.createdBy is string &&
+             (!('stage' in data) || data.stage is string);
+    }
+
+    function isValidWoundAssessment(data) {
+      return data.keys().hasAll(['woundId', 'residentId', 'facilityId', 'date', 'length', 'width', 'depth', 'exudate', 'tissueType', 'notes', 'assessedBy', 'createdAt']) &&
+             data.woundId is string && data.residentId is string && data.facilityId is string &&
+             data.date is string &&
+             data.length is number && data.width is number && data.depth is number &&
+             data.exudate in ['None', 'Scant', 'Moderate', 'Heavy'] &&
+             data.tissueType in ['Epithelial', 'Granulation', 'Slough', 'Eschar'] &&
+             data.notes is string && data.assessedBy is string && data.createdAt is string;
+    }
+
+    // ===============================================================
+    // Rules
+    // ===============================================================
+    
+    match /users/{userId} {
+      allow read: if isAuthenticated() && (request.auth.uid == userId || hasRole(['Admin', 'DON', 'RN', 'LPN', 'MD', 'Pharm']));
+      allow create: if isAuthenticated() && isValidUser(request.resource.data) && uidUnchanged() && (
+        isAdmin() || (request.auth.uid == userId && request.resource.data.role == 'RN') // Allow self-registration as RN for demo
+      );
+      allow update: if isAuthenticated() && isValidUser(request.resource.data) && uidNotModified() && (
+        isAdmin() || (request.auth.uid == userId && request.resource.data.role == resource.data.role)
+      );
+      allow delete: if isAdmin();
+    }
+    
+    match /residents/{residentId} {
+      allow read: if isAuthenticated();
+      allow create: if hasRole(['Admin', 'DON', 'RN', 'MD']) && isValidResident(request.resource.data);
+      allow update: if hasRole(['Admin', 'DON', 'RN', 'LPN', 'MD']) && isValidResident(request.resource.data);
+      allow delete: if hasRole(['Admin', 'DON']);
+    }
+    
+    match /orders/{orderId} {
+      allow read: if isAuthenticated();
+      allow create: if hasRole(['MD', 'RN', 'Pharm']) && isValidOrder(request.resource.data);
+      allow update: if hasRole(['MD', 'RN', 'Pharm']) && isValidOrder(request.resource.data);
+      allow delete: if hasRole(['MD', 'Admin']);
+    }
+    
+    match /mar_logs/{logId} {
+      allow read: if isAuthenticated();
+      allow create: if hasRole(['RN', 'LPN', 'MD']) && isValidMarLog(request.resource.data);
+      allow update: if hasRole(['RN', 'LPN', 'MD', 'DON']) && isValidMarLog(request.resource.data);
+      allow delete: if hasRole(['Admin']);
+    }
+    
+    match /audit_logs/{auditId} {
+      allow read: if hasRole(['Admin', 'DON']);
+      allow create: if isAuthenticated() && isValidAuditLog(request.resource.data);
+      allow update, delete: if false; // Immutable
+    }
+    
+    match /adls/{adlId} {
+      allow read: if isAuthenticated();
+      allow create, update: if hasRole(['RN', 'LPN', 'CNA', 'MD', 'DON', 'Admin']) && isValidAdl(request.resource.data);
+      allow delete: if isAdmin();
+    }
+    
+    match /shift_reports/{reportId} {
+      allow read: if isAuthenticated();
+      allow create, update: if hasRole(['RN', 'LPN', 'DON', 'Admin']) && isValidShiftReport(request.resource.data);
+      allow delete: if isAdmin();
+    }
+    
+    match /incidents/{incidentId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && isValidIncident(request.resource.data);
+      allow update: if hasRole(['DON', 'Admin']) && isValidIncident(request.resource.data);
+      allow delete: if isAdmin();
+    }
+    
+    match /vitals/{vitalId} {
+      allow read: if isAuthenticated();
+      allow create: if hasRole(['RN', 'LPN', 'CNA', 'MD', 'DON', 'Admin']) && isValidVital(request.resource.data);
+      allow update: if hasRole(['RN', 'LPN', 'MD', 'DON', 'Admin']) && isValidVital(request.resource.data);
+      allow delete: if isAdmin();
+    }
+    
+    match /progress_notes/{noteId} {
+      allow read: if isAuthenticated();
+      allow create: if hasRole(['RN', 'LPN', 'MD', 'DON', 'Admin', 'Pharm']) && isValidProgressNote(request.resource.data);
+      allow update: if false; // Progress notes are append-only
+      allow delete: if isAdmin();
+    }
+    
+    match /care_plans/{planId} {
+      allow read: if isAuthenticated();
+      allow create: if hasRole(['RN', 'LPN', 'MD', 'DON', 'Admin']) && isValidCarePlan(request.resource.data);
+      allow update: if hasRole(['RN', 'LPN', 'MD', 'DON', 'Admin']) && isValidCarePlan(request.resource.data);
+      allow delete: if isAdmin();
+    }
+    
+    match /infections/{infId} {
+      allow read: if isAuthenticated();
+      allow create: if hasRole(['RN', 'LPN', 'MD', 'DON', 'Admin']) && isValidInfection(request.resource.data);
+      allow update: if hasRole(['RN', 'LPN', 'MD', 'DON', 'Admin']) && isValidInfection(request.resource.data);
+      allow delete: if isAdmin();
+    }
+    
+    match /mds_assessments/{mdsId} {
+      allow read: if isAuthenticated();
+      allow create: if hasRole(['RN', 'DON', 'Admin']) && isValidMDS(request.resource.data);
+      allow update: if hasRole(['RN', 'DON', 'Admin']) && isValidMDS(request.resource.data);
+      allow delete: if isAdmin();
+    }
+    
+    match /mar_records/{marId} {
+      allow read: if isAuthenticated();
+      allow create: if hasRole(['RN', 'LPN', 'DON', 'Admin']) && isValidMARRecord(request.resource.data);
+      allow update: if hasRole(['RN', 'LPN', 'DON', 'Admin']) && isValidMARRecord(request.resource.data);
+      allow delete: if isAdmin();
+    }
+    
+    match /wounds/{woundId} {
+      allow read: if isAuthenticated();
+      allow create: if hasRole(['RN', 'LPN', 'MD', 'DON', 'Admin']) && isValidWound(request.resource.data);
+      allow update: if hasRole(['RN', 'LPN', 'MD', 'DON', 'Admin']) && isValidWound(request.resource.data);
+      allow delete: if isAdmin();
+    }
+    
+    match /wound_assessments/{assId} {
+      allow read: if isAuthenticated();
+      allow create: if hasRole(['RN', 'LPN', 'MD', 'DON', 'Admin']) && isValidWoundAssessment(request.resource.data);
+      allow update: if hasRole(['RN', 'LPN', 'MD', 'DON', 'Admin']) && isValidWoundAssessment(request.resource.data);
+      allow delete: if isAdmin();
+    }
+  }
+}

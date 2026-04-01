@@ -1,0 +1,116 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "A staff member using the EHR system.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth UID" },
+        "email": { "type": "string", "format": "email" },
+        "name": { "type": "string" },
+        "role": { "type": "string", "enum": ["RN", "LPN", "CNA", "Admin", "DON", "MD", "Pharm"] },
+        "facilityId": { "type": "string" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "name", "role", "facilityId", "active", "createdAt"]
+    },
+    "Resident": {
+      "title": "Resident",
+      "description": "A patient/resident in the facility.",
+      "type": "object",
+      "properties": {
+        "facilityId": { "type": "string" },
+        "firstName": { "type": "string" },
+        "lastName": { "type": "string" },
+        "dob": { "type": "string", "format": "date" },
+        "room": { "type": "string" },
+        "bed": { "type": "string" },
+        "codeStatus": { "type": "string", "enum": ["Full Code", "DNR", "DNR/DNI"] },
+        "allergies": { "type": "array", "items": { "type": "string" } },
+        "diagnoses": { "type": "array", "items": { "type": "string" } },
+        "diet": { "type": "string" },
+        "status": { "type": "string", "enum": ["active", "discharged", "deceased", "hospital"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["facilityId", "firstName", "lastName", "dob", "room", "status", "createdAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "A physician order for a resident.",
+      "type": "object",
+      "properties": {
+        "residentId": { "type": "string" },
+        "facilityId": { "type": "string" },
+        "type": { "type": "string", "enum": ["medication", "treatment", "lab", "diet", "pt"] },
+        "name": { "type": "string" },
+        "dose": { "type": "string" },
+        "route": { "type": "string" },
+        "frequency": { "type": "string" },
+        "instructions": { "type": "string" },
+        "isControlled": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["active", "hold", "discontinued"] },
+        "orderedBy": { "type": "string" },
+        "orderedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["residentId", "facilityId", "type", "name", "status", "orderedBy", "orderedAt"]
+    },
+    "MarLog": {
+      "title": "MAR Log",
+      "description": "Medication Administration Record entry.",
+      "type": "object",
+      "properties": {
+        "residentId": { "type": "string" },
+        "orderId": { "type": "string" },
+        "facilityId": { "type": "string" },
+        "scheduledTime": { "type": "string", "format": "date-time" },
+        "administeredAt": { "type": "string", "format": "date-time" },
+        "administeredBy": { "type": "string" },
+        "status": { "type": "string", "enum": ["given", "held", "refused", "missed"] },
+        "notes": { "type": "string" },
+        "bgValue": { "type": "number" },
+        "painScore": { "type": "number" },
+        "witnessId": { "type": "string" }
+      },
+      "required": ["residentId", "orderId", "facilityId", "administeredAt", "administeredBy", "status"]
+    },
+    "AuditLog": {
+      "title": "Audit Log",
+      "description": "Immutable audit trail for compliance.",
+      "type": "object",
+      "properties": {
+        "collection": { "type": "string" },
+        "documentId": { "type": "string" },
+        "action": { "type": "string", "enum": ["create", "update", "delete"] },
+        "userId": { "type": "string" },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "changes": { "type": "string" },
+        "facilityId": { "type": "string" }
+      },
+      "required": ["collection", "documentId", "action", "userId", "timestamp", "facilityId"]
+    }
+  },
+  "firestore": {
+    "users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Staff user profiles."
+    },
+    "residents/{residentId}": {
+      "schema": { "$ref": "#/entities/Resident" },
+      "description": "Facility residents."
+    },
+    "orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Physician orders."
+    },
+    "mar_logs/{logId}": {
+      "schema": { "$ref": "#/entities/MarLog" },
+      "description": "MAR administration logs."
+    },
+    "audit_logs/{auditId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable audit trail."
+    }
+  }
+}
